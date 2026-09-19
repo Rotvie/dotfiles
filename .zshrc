@@ -18,6 +18,7 @@ alias ll="ls -al" # List all files in current directory in long list format
 alias o="open ." # Open the current directory in Finder
 alias venvc='uv venv'
 alias venva='source .venv/bin/activate'
+alias obsi='cd "$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/obsidian-pkm" && claude' # Open the Obsidian vault in Claude Code
  
 # ----------------------
 # Functions
