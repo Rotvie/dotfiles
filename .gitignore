@@ -14,3 +14,14 @@ Icon?
 # mpv: viewing history and the upstream addon.
 .config/mpv/watch_later/
 .config/mpv/scripts/
+
+# Secrets: never track these, whatever lands in the tree.
+.env
+.env.*
+*.pem
+*.key
+*_rsa
+*_ed25519
+.netrc
+.aws/
+.ssh/
