@@ -72,7 +72,14 @@ export const register: Register = on => {
     const refresh = async (): Promise<void> => {
       try {
         const link = await $.mcp.connect(SERVER)
-        if (!link.isConnected) throw new Error(`connect: ${link.reason}`)
+        if (!link.isConnected) {
+          // claude.ai connectors join the session a while after it starts: wait, not fail.
+          if (link.reason === 'unlisted') {
+            $.clock.after(RETRY_MS, () => void refresh())
+            return
+          }
+          throw new Error(`connect: ${link.reason}`)
+        }
         const now = await $.clock.now()
         const today = localDay(now)
         const from = localDay(now - 13 * DAY_MS)
@@ -149,7 +156,7 @@ export const register: Register = on => {
 
     const status = (() => {
       if (!g) {
-        return <Text dimColor>{failed ? `TickTick not read: ${failed}` : 'reading TickTick…'}</Text>
+        return <Text dimColor>{failed ? `TickTick not read: ${failed}` : 'waiting for TickTick…'}</Text>
       }
       if (g.planned === 0) {
         return (
