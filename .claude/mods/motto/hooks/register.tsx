@@ -66,10 +66,27 @@ const habitMarks = (habits: Habit[], docs: HabitDoc[], now: number): HabitMark[]
   return marks.sort((a, b) => Number(a.isWeekly) - Number(b.isWeekly))
 }
 
+// Every TickTick tool but the read-only ones: a call may change what the band shows.
+const TICKTICK_WRITE = /^mcp__claude_ai_TickTick__(?!get_|list_|search|fetch|filter_|query_)/
+const AFTER_WRITE_MS = 1_500
+
+// Set by session.start; a reload runs session.start again and resets it.
+let refreshSoon: (() => void) | null = null
+
 export const register: Register = on => {
+  // A check-in or task change made in this session redraws the band at once, not at the next poll.
+  on('tool.call', { tool: TICKTICK_WRITE }, async ($, e, next) => {
+    const result = await next(e)
+    refreshSoon?.()
+    return result
+  }).catch(($, e, next) => next(e))
+
   on('session.start', async ($, e, next) => {
     let retries = 0
+    let latest = 0
     const refresh = async (): Promise<void> => {
+      // A poll and a post-write read can overlap; only the newest one may write.
+      const run = ++latest
       try {
         const link = await $.mcp.connect(SERVER)
         if (!link.isConnected) {
@@ -129,10 +146,12 @@ export const register: Register = on => {
           habits: habitMarks(habits, docs, now),
           readAt: now,
         }
+        if (run !== latest) return
         await update($, gap, () => snapshot)
         await update($, error, () => null)
         retries = 0
       } catch (err) {
+        if (run !== latest) return
         const message = err instanceof Error ? err.message : String(err)
         await update($, error, () => message.slice(0, 80))
         if (retries < MAX_RETRIES) {
@@ -142,6 +161,7 @@ export const register: Register = on => {
       }
     }
 
+    refreshSoon = () => $.clock.after(AFTER_WRITE_MS, () => void refresh())
     void refresh()
     $.clock.every(REFRESH_MS, () => void refresh())
     return next(e)
