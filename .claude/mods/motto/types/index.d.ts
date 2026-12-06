@@ -11,6 +11,7 @@ export type Gap = {
   overdue: number
   oldestOverdueDays: number
   next: string | null
+  isNextLate?: boolean
   habits?: HabitMark[]
   readAt: number
 }

@@ -113,12 +113,16 @@ export const register: Register = on => {
             search: { startDate: `${today}T00:00:00`, endDate: `${today}T23:59:59` },
             client_timezone: TZ,
           }),
-          $.mcp.call(link.server, 'get_habit_checkins', {
-            habit_ids: habitIds,
-            from_stamp: stampOf(now - ((dow + 6) % 7) * DAY_MS),
-            to_stamp: stampOf(now),
-            client_timezone: TZ,
-          }),
+          // With no active habit, skip the call: an empty id list must not fail the whole band.
+          habitIds.length === 0
+            ? Promise.resolve<McpResult>({ content: [], isError: false })
+            : $.mcp.call(link.server, 'get_habit_checkins', {
+                habit_ids: habitIds,
+                from_stamp: stampOf(now - ((dow + 6) % 7) * DAY_MS),
+                // to_stamp is exclusive: ask through tomorrow so today's check-ins count.
+                to_stamp: stampOf(now + DAY_MS),
+                client_timezone: TZ,
+              }),
         ])
         const undone = resultOf<Task>(undoneRes, 'undone tasks').filter(t => t.dueDate)
         const done = resultOf<Task>(doneRes, 'completed tasks')
@@ -128,9 +132,14 @@ export const register: Register = on => {
         const overdue = undone.filter(t => localDay(toMs(t.dueDate!)) < today)
         const oldest = overdue.reduce((min, t) => Math.min(min, toMs(t.dueDate!)), now)
 
-        const upcoming = dueToday
+        // Next is the earliest timed task still ahead, then an all-day one; a timed task whose hour
+        // has passed shows only when nothing else is left, marked late.
+        const byTime = dueToday
           .map(t => ({ t, at: toMs(t.startDate ?? t.dueDate!) }))
-          .sort((a, b) => a.at - b.at)[0]
+          .sort((a, b) => a.at - b.at)
+        const upcoming =
+          byTime.find(u => !u.t.isAllDay && u.at >= now) ?? byTime.find(u => u.t.isAllDay) ?? byTime[0]
+        const isNextLate = upcoming !== undefined && !upcoming.t.isAllDay && upcoming.at < now
         const nextLabel = upcoming
           ? upcoming.t.isAllDay
             ? `${upcoming.t.title}`
@@ -143,6 +152,7 @@ export const register: Register = on => {
           overdue: overdue.length,
           oldestOverdueDays: overdue.length ? Math.floor((now - oldest) / DAY_MS) : 0,
           next: nextLabel,
+          isNextLate,
           habits: habitMarks(habits, docs, now),
           readAt: now,
         }
@@ -199,7 +209,16 @@ export const register: Register = on => {
               {g.overdue} overdue ({g.oldestOverdueDays}d)
             </Text>
           ) : null}
-          {g.next ? <Text dimColor> · next {g.next}</Text> : null}
+          {g.next ? (
+            g.isNextLate ? (
+              <Text>
+                <Text dimColor> · </Text>
+                <Text color="warning">late {g.next}</Text>
+              </Text>
+            ) : (
+              <Text dimColor> · next {g.next}</Text>
+            )
+          ) : null}
           {failed ? <Text dimColor> · stale</Text> : null}
         </Text>
       )
