@@ -1,0 +1,225 @@
+import { atom, read, update } from 'claude-code'
+import type { Register } from 'claude-code'
+
+import type { Gap, HabitMark } from '../types'
+
+const MOTTO = 'The best predictor of success is the distance between planning and execution.'
+const SERVER = 'claude.ai TickTick'
+const TZ = 'America/Lima'
+const OFFSET_MS = -5 * 3600_000 // Lima has no DST
+const REFRESH_MS = 5 * 60_000
+const RETRY_MS = 20_000
+const MAX_RETRIES = 6
+const DAY_MS = 86_400_000
+
+const gap = atom({ plugin: 'motto', key: 'gap' } as const, null)
+const error = atom({ plugin: 'motto', key: 'error' } as const, null)
+
+type Task = {
+  title?: string | null
+  dueDate?: string | null
+  startDate?: string | null
+  isAllDay?: boolean | null
+}
+
+const toMs = (iso: string) => Date.parse(iso.replace(/([+-]\d\d)(\d\d)$/, '$1:$2'))
+const localDay = (ms: number) => new Date(ms + OFFSET_MS).toISOString().slice(0, 10)
+const localTime = (ms: number) => new Date(ms + OFFSET_MS).toISOString().slice(11, 16)
+
+type Habit = { id?: string | null; name?: string | null; status?: number | null; repeatRule?: string | null }
+type HabitDoc = { habitId?: string | null; checkins?: { stamp?: number | null; status?: number | null }[] | null }
+
+type McpResult = { structuredContent?: unknown; content: { type: string; text?: string }[]; isError: boolean }
+
+const resultOf = <T,>(res: McpResult, what: string): T[] => {
+  if (res.isError) throw new Error(`${what} failed`)
+  const structured = res.structuredContent as { result?: T[] } | undefined
+  if (structured?.result) return structured.result
+  const text = res.content.find(b => b.type === 'text')?.text ?? '{"result":[]}'
+  return (JSON.parse(text) as { result?: T[] }).result ?? []
+}
+
+const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
+const stampOf = (ms: number) => Number(localDay(ms).replaceAll('-', ''))
+
+// Day habits due today and weekly quotas (TT_TIMES), Monday-start week.
+const habitMarks = (habits: Habit[], docs: HabitDoc[], now: number): HabitMark[] => {
+  const dow = new Date(now + OFFSET_MS).getUTCDay()
+  const today = stampOf(now)
+  const monday = stampOf(now - ((dow + 6) % 7) * DAY_MS)
+  const marks: HabitMark[] = []
+  for (const h of habits) {
+    if (h.status !== 0 || !h.id || !h.name) continue
+    const rule = h.repeatRule ?? ''
+    const done = (docs.find(d => d.habitId === h.id)?.checkins ?? []).filter(c => c.status === 2)
+    const times = /TT_TIMES=(\d+)/.exec(rule)?.[1]
+    if (times) {
+      const count = done.filter(c => (c.stamp ?? 0) >= monday && (c.stamp ?? 0) <= today).length
+      marks.push({ name: h.name, isWeekly: true, done: count, target: Number(times) })
+      continue
+    }
+    const byDay = /BYDAY=([A-Z,]+)/.exec(rule)?.[1]
+    const isDue = rule.includes('FREQ=DAILY') || (byDay?.split(',').includes(DAYS[dow]!) ?? false)
+    if (!isDue) continue
+    marks.push({ name: h.name, isWeekly: false, done: done.some(c => c.stamp === today) ? 1 : 0, target: 1 })
+  }
+  return marks.sort((a, b) => Number(a.isWeekly) - Number(b.isWeekly))
+}
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    let retries = 0
+    const refresh = async (): Promise<void> => {
+      try {
+        const link = await $.mcp.connect(SERVER)
+        if (!link.isConnected) throw new Error(`connect: ${link.reason}`)
+        const now = await $.clock.now()
+        const today = localDay(now)
+        const from = localDay(now - 13 * DAY_MS)
+        const dow = new Date(now + OFFSET_MS).getUTCDay()
+        const habitsRes = await $.mcp.call(link.server, 'list_habits', {})
+        const habits = resultOf<Habit>(habitsRes, 'list_habits')
+        const habitIds = habits.filter(h => h.status === 0 && h.id).map(h => h.id!)
+        const [undoneRes, doneRes, checkinsRes] = await Promise.all([
+          $.mcp.call(link.server, 'list_undone_tasks_by_date', {
+            search: { startDate: `${from}T00:00:00`, endDate: `${today}T23:59:59` },
+            client_timezone: TZ,
+          }),
+          $.mcp.call(link.server, 'list_completed_tasks_by_date', {
+            search: { startDate: `${today}T00:00:00`, endDate: `${today}T23:59:59` },
+            client_timezone: TZ,
+          }),
+          $.mcp.call(link.server, 'get_habit_checkins', {
+            habit_ids: habitIds,
+            from_stamp: stampOf(now - ((dow + 6) % 7) * DAY_MS),
+            to_stamp: stampOf(now),
+            client_timezone: TZ,
+          }),
+        ])
+        const undone = resultOf<Task>(undoneRes, 'undone tasks').filter(t => t.dueDate)
+        const done = resultOf<Task>(doneRes, 'completed tasks')
+        const docs = resultOf<HabitDoc>(checkinsRes, 'habit check-ins')
+
+        const dueToday = undone.filter(t => localDay(toMs(t.dueDate!)) === today)
+        const overdue = undone.filter(t => localDay(toMs(t.dueDate!)) < today)
+        const oldest = overdue.reduce((min, t) => Math.min(min, toMs(t.dueDate!)), now)
+
+        const upcoming = dueToday
+          .map(t => ({ t, at: toMs(t.startDate ?? t.dueDate!) }))
+          .sort((a, b) => a.at - b.at)[0]
+        const nextLabel = upcoming
+          ? upcoming.t.isAllDay
+            ? `${upcoming.t.title}`
+            : `${upcoming.t.title} ${localTime(upcoming.at)}`
+          : null
+
+        const snapshot: Gap = {
+          planned: dueToday.length + done.length,
+          done: done.length,
+          overdue: overdue.length,
+          oldestOverdueDays: overdue.length ? Math.floor((now - oldest) / DAY_MS) : 0,
+          next: nextLabel,
+          habits: habitMarks(habits, docs, now),
+          readAt: now,
+        }
+        await update($, gap, () => snapshot)
+        await update($, error, () => null)
+        retries = 0
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        await update($, error, () => message.slice(0, 80))
+        if (retries < MAX_RETRIES) {
+          retries += 1
+          $.clock.after(RETRY_MS, () => void refresh())
+        }
+      }
+    }
+
+    void refresh()
+    $.clock.every(REFRESH_MS, () => void refresh())
+    return next(e)
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey) return next(e)
+
+    const { Box, Text } = $.ui.resolve(e)
+    const g = await read($, gap)
+    const failed = await read($, error)
+
+    const status = (() => {
+      if (!g) {
+        return <Text dimColor>{failed ? `TickTick not read: ${failed}` : 'reading TickTick…'}</Text>
+      }
+      if (g.planned === 0) {
+        return (
+          <Text>
+            <Text color="warning">nothing planned today</Text>
+            <Text dimColor> · plan before you start</Text>
+          </Text>
+        )
+      }
+      const isClosed = g.done === g.planned
+      return (
+        <Text>
+          <Text dimColor>tasks </Text>
+          <Text color={isClosed ? 'success' : 'warning'} bold>
+            {g.done}/{g.planned}
+          </Text>
+          {g.overdue > 0 ? (
+            <Text color="error">
+              {' · '}
+              {g.overdue} overdue ({g.oldestOverdueDays}d)
+            </Text>
+          ) : null}
+          {g.next ? <Text dimColor> · next {g.next}</Text> : null}
+          {failed ? <Text dimColor> · stale</Text> : null}
+        </Text>
+      )
+    })()
+
+    const marks = g?.habits ?? []
+    const habitRow =
+      marks.length === 0 ? null : (
+        <Text>
+          <Text color="claude">▍ </Text>
+          {marks.map((m, i) => {
+            const isMet = m.done >= m.target
+            return (
+              <Text key={m.name}>
+                {i > 0 ? '  ' : ''}
+                <Text color={isMet ? 'success' : m.isWeekly ? 'warning' : 'subtle'}>{isMet ? '●' : m.done > 0 ? '◐' : '○'}</Text>
+                <Text> {m.name}</Text>
+                {m.isWeekly ? (
+                  <Text dimColor>
+                    {' '}
+                    {m.done}/{m.target}
+                  </Text>
+                ) : null}
+              </Text>
+            )
+          })}
+        </Text>
+      )
+
+    // The motto fades once the day's plan is executed: tasks closed, daily habits met.
+    const isDayClosed =
+      g !== null && g.planned > 0 && g.done === g.planned && marks.every(m => m.isWeekly || m.done >= m.target)
+
+    return (
+      <Box flexDirection="column">
+        <Text>
+          <Text color="claude">▍ </Text>
+          <Text italic dimColor={isDayClosed}>
+            {MOTTO}
+          </Text>
+        </Text>
+        <Text>
+          <Text color="claude">▍ </Text>
+          {status}
+        </Text>
+        {habitRow}
+      </Box>
+    )
+  })
+}

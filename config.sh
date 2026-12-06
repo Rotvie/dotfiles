@@ -11,6 +11,10 @@ DOTFILES=(
     .config/yt-dlp/config
     .config/mpv/mpv.conf
     .config/mpv/script-opts/subs2srs.conf
+    .claude/mods/motto/.claude-plugin/plugin.json
+    .claude/mods/motto/hooks/hooks.json
+    .claude/mods/motto/hooks/register.tsx
+    .claude/mods/motto/types/index.d.ts
 )
 
 for dotfile in "${DOTFILES[@]}"; do
@@ -19,3 +23,12 @@ for dotfile in "${DOTFILES[@]}"; do
     mkdir -p "$(dirname "$dst")"
     cp "$src" "$dst"
 done
+
+# Load the motto mod in every Claude Code session.
+python3 - <<'PY'
+import json, os
+path = os.path.expanduser("~/.claude/settings.json")
+settings = json.load(open(path)) if os.path.exists(path) else {}
+settings.setdefault("env", {})["CLAUDE_CODE_PLUGIN_DIRS"] = "~/.claude/mods/motto"
+json.dump(settings, open(path, "w"), indent=2)
+PY

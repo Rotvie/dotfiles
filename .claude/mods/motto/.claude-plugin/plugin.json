@@ -1,0 +1,6 @@
+{
+  "name": "motto",
+  "version": "0.1.0",
+  "description": "Motto above the prompt, with today's plan-to-done gap from TickTick",
+  "types": "./types/index.d.ts"
+}
