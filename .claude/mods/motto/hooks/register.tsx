@@ -3,7 +3,22 @@ import type { Register } from 'claude-code'
 
 import type { Gap, HabitMark } from '../types'
 
-const MOTTO = 'The best predictor of success is the distance between planning and execution.'
+// One line shows at a time, changing every hour, so each message comes back several times a day.
+// Lines after the first: Leevi, "Why New York Rewires Ambitious People Into Winners" (youtu.be/CbJpe5vIRIY).
+const MOTTOS = [
+  'The best predictor of success is the distance between planning and execution.',
+  'Act before you are ready. No one gives you permission: take it.',
+  'Set the goal that scares you. Sure you can hit it means it is too small.',
+  'Your environment sets your standard. Get close to people who play big.',
+  'Find people a few steps ahead. Learn the one thing they know that you do not.',
+  'Believe your work matters. It raises the ceiling you set for yourself.',
+  'Build the capacity to get the outcome, not the outcome. That is what makes risk bearable.',
+  'Go niche, charge what you are worth, do not settle.',
+  'Clarity comes through action. Start.',
+  'Audacity is not inborn. It is built, one bold act at a time.',
+]
+const MOTTO_MS = 3600_000
+const mottoAt = (ms: number) => MOTTOS[Math.floor(ms / MOTTO_MS) % MOTTOS.length]!
 const SERVER = 'claude.ai TickTick'
 const TZ = 'America/Lima'
 const OFFSET_MS = -5 * 3600_000 // Lima has no DST
@@ -257,7 +272,7 @@ export const register: Register = on => {
         <Text>
           <Text color="claude">▍ </Text>
           <Text italic dimColor={isDayClosed}>
-            {MOTTO}
+            {mottoAt(await $.clock.now())}
           </Text>
         </Text>
         <Text>
