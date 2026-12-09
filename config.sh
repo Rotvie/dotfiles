@@ -24,6 +24,12 @@ DOTFILES=(
     .claude/statusline-minimal.sh
 )
 
+# Prompt and the font its icons need (.zshrc runs starship).
+if command -v brew >/dev/null; then
+    brew list starship >/dev/null 2>&1 || brew install starship
+    brew list --cask font-jetbrains-mono-nerd-font >/dev/null 2>&1 || brew install --cask font-jetbrains-mono-nerd-font
+fi
+
 for dotfile in "${DOTFILES[@]}"; do
     src="$DOTFILES_DIR/$dotfile"
     dst="$HOME/$dotfile"
