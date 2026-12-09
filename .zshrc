@@ -18,7 +18,7 @@ alias ll="ls -al" # List all files in current directory in long list format
 alias o="open ." # Open the current directory in Finder
 alias venvc='uv venv'
 alias venva='source .venv/bin/activate'
-alias claudepkm='cd "$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/obsidian-pkm" && claude'
+alias pkm='cd "$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/obsidian-pkm" && claude'
 alias work='cd "$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/obsidian-pkm" && claude --agent work'
 alias coach='cd "$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/obsidian-pkm" && claude --agent coach'
  
