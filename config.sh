@@ -15,6 +15,13 @@ DOTFILES=(
     .claude/mods/motto/hooks/hooks.json
     .claude/mods/motto/hooks/register.tsx
     .claude/mods/motto/types/index.d.ts
+    .claude/mods/terminal-cat/.claude-plugin/plugin.json
+    .claude/mods/terminal-cat/hooks/hooks.json
+    .claude/mods/terminal-cat/hooks/register.tsx
+    .claude/mods/terminal-cat/hooks/cat.test.tsx
+    .claude/mods/terminal-cat/types/index.d.ts
+    .claude/themes/minimal-monochrome.json
+    .claude/statusline-minimal.sh
 )
 
 for dotfile in "${DOTFILES[@]}"; do
@@ -24,11 +31,13 @@ for dotfile in "${DOTFILES[@]}"; do
     cp "$src" "$dst"
 done
 
-# Load the motto mod in every Claude Code session.
+# Claude Code: load the mods in every session, use the theme and the status line.
 python3 - <<'PY'
 import json, os
 path = os.path.expanduser("~/.claude/settings.json")
 settings = json.load(open(path)) if os.path.exists(path) else {}
-settings.setdefault("env", {})["CLAUDE_CODE_PLUGIN_DIRS"] = "~/.claude/mods/motto"
+settings.setdefault("env", {})["CLAUDE_CODE_PLUGIN_DIRS"] = "~/.claude/mods/motto:~/.claude/mods/terminal-cat"
+settings["theme"] = "custom:minimal-monochrome"
+settings["statusLine"] = {"type": "command", "command": "bash ~/.claude/statusline-minimal.sh"}
 json.dump(settings, open(path, "w"), indent=2)
 PY

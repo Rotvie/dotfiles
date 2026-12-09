@@ -1,0 +1,1 @@
+{ "name": "terminal-cat", "version": "0.1.0", "description": "A small ASCII cat that paces above the prompt while Claude works, sits when done and naps when idle.", "types": "./types/index.d.ts" }
