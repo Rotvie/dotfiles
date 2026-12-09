@@ -8,6 +8,7 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DOTFILES=(
     .gitconfig
     .zshrc
+    .config/starship.toml
     .config/yt-dlp/config
     .config/mpv/mpv.conf
     .config/mpv/script-opts/subs2srs.conf

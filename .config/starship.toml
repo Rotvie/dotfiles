@@ -1,0 +1,4 @@
+# Starship prompt. Defaults, minus the modules I don't want.
+
+[gcloud]
+disabled = true
